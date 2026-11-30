@@ -7,7 +7,8 @@ No necesita permisos de administrador, ni red, ni base, ni pythonnet:
 Simula una PC que arranca sin base (falla la conexión tres veces), y comprueba que
 la copia local se escribe desde el arranque, que la base recibe datos cuando conecta,
 que se dan de alta los sensores de AUTO_SENSOR_TYPES, que un sensor sin valor no se
-inserta como 0 y que reinicios.csv anota el corte anterior.
+inserta como 0, que reinicios.csv anota el corte anterior y que, importado como lo
+importa la GUI, el log de la captura tiene un solo handler y no se copia a app.log.
 
 La base simulada es como la real: en la tabla Sensor el sensor_id no se numera solo,
 así que el alta tiene que poner el número (con el candado de la base tomado) y los
@@ -16,12 +17,14 @@ valores fijos (límites de las memorias, aviso del disco) y los VID no se dan de
 import csv
 import glob
 import importlib
+import logging
 import os
 import sys
 import threading
 import time
 import types
 from datetime import datetime, timedelta
+from logging.handlers import RotatingFileHandler
 
 REPO, TMP = sys.argv[1], sys.argv[2]
 os.makedirs(TMP, exist_ok=True)
@@ -201,8 +204,26 @@ datos = os.path.join(TMP, 'datos_locales')
 os.environ.update({'CLIENT_TABLE_NAME': 'recursos_prueba', 'UPDATE_TIME': '1', 'DB_RETRY_SECONDS': '1',
                    'LOCAL_DIR': datos, 'LOCAL_RETENTION_DAYS': '14'})
 sys.path.insert(0, REPO)
+
+# Como en la GUI: capture_worker.py se importa antes y ya configura el log de la
+# captura; después importa capture.py. PySide6 simulado (solo QThread y Signal).
+qtcore = types.ModuleType('PySide6.QtCore')
+qtcore.QThread = type('QThread', (), {'__init__': lambda self, parent=None: None})
+qtcore.Signal = lambda *a: None
+pyside = types.ModuleType('PySide6')
+pyside.QtCore = qtcore
+sys.modules['PySide6'] = pyside
+sys.modules['PySide6.QtCore'] = qtcore
+importlib.import_module('app.core.capture_worker')
+
 capture = importlib.import_module('capture')
 capture._base_log_dir = TMP
+
+registro = logging.getLogger('HardwareTelemetry')
+archivos = [os.path.normcase(h.baseFilename) for h in registro.handlers if isinstance(h, RotatingFileHandler)]
+chequear(len(archivos) == 1, f'un solo handler para el log de la captura (hay {len(archivos)}): '
+                             'con dos se duplica cada línea y falla la rotación')
+chequear(not registro.propagate, 'el log de la captura no se copia al logger raíz (app.log)')
 
 # Una corrida anterior que se cortó: último dato a las 11:22:38, arranque a las 11:23:09
 os.makedirs(datos, exist_ok=True)

@@ -34,11 +34,20 @@ log_formatter = logging.Formatter('[%(asctime)s] - %(levelname)s - %(message)s',
 # Configurar el logger principal
 logger = logging.getLogger('HardwareTelemetry')
 logger.setLevel(logging.INFO)
+# Solo a telemetry_capture.log: con la GUI, main_app.py manda el logger raíz a
+# app.log y cada línea de la captura quedaba también ahí.
+logger.propagate = False
 
-# Handler para escribir en el archivo de log (con rotación: 5MB max, 3 backups)
-file_handler = RotatingFileHandler(log_file, maxBytes=5*1024*1024, backupCount=3, encoding='utf-8')
-file_handler.setFormatter(log_formatter)
-logger.addHandler(file_handler)
+# Handler para escribir en el archivo de log (con rotación: 5MB max, 3 backups).
+# Uno solo por archivo: capture_worker.py ya agrega el suyo antes de importar este
+# módulo. Con dos, cada línea salía dos veces y la rotación fallaba en Windows
+# (PermissionError: el otro handler tiene el archivo abierto).
+if not any(isinstance(h, RotatingFileHandler)
+           and os.path.normcase(h.baseFilename) == os.path.normcase(os.path.abspath(log_file))
+           for h in logger.handlers):
+    file_handler = RotatingFileHandler(log_file, maxBytes=5*1024*1024, backupCount=3, encoding='utf-8')
+    file_handler.setFormatter(log_formatter)
+    logger.addHandler(file_handler)
 
 load_dotenv()
 
