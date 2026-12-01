@@ -18,14 +18,18 @@ if BASE_DIR not in sys.path:
 
 # ─── Conectar al mismo logger y archivo de log que capture.py ─────────────────
 # capture.py registra el RotatingFileHandler al importarse, pero nos aseguramos
-# de que exista incluso si capture.py aún no fue importado.
-_log_file = os.path.join(BASE_DIR, 'telemetry_capture.log')
+# de que exista incluso si capture.py aún no fue importado. La carpeta es la misma
+# que usa capture.py (la del .exe si está compilado, no _MEIPASS): así capture.py
+# reconoce este handler y no agrega otro sobre el mismo archivo.
+_log_dir = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else BASE_DIR
+_log_file = os.path.join(_log_dir, 'telemetry_capture.log')
 _log_formatter = logging.Formatter(
     '[%(asctime)s] - %(levelname)s - %(message)s',
     datefmt='%Y-%m-%d %H:%M:%S'
 )
 
 _hw_logger = logging.getLogger('HardwareTelemetry')
+_hw_logger.propagate = False  # solo a telemetry_capture.log, no también a app.log
 if not any(isinstance(h, RotatingFileHandler) for h in _hw_logger.handlers):
     _file_handler = RotatingFileHandler(
         _log_file, maxBytes=5 * 1024 * 1024, backupCount=3, encoding='utf-8'
